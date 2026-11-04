@@ -1,0 +1,10 @@
+# Never upload secrets or unused folders to Vercel
+.env
+.env.*
+!.env.example
+node_modules
+dist
+legacy
+ios
+android
+tests
