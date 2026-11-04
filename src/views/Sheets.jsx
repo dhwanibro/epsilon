@@ -186,6 +186,7 @@ export function DaySheet({ date, onClose }) {
         <div className="space-y-4">
           {ph && <div className={cx('rounded-xl px-3 py-2 text-sm', ph.soft)}>🌙 Cycle day {ph.day} · {ph.label}{ph.predicted && ' (predicted)'}</div>}
           {d.weighIns[0] && <div className="text-sm">⚖️ Weighed <b>{Number(d.weighIns[0].weight_kg)} kg</b></div>}
+          <StepsRow date={date} row={d.days?.[0]} />
 
           <section>
             <div className="text-xs font-normal uppercase tracking-wide text-neutral-500 mb-2">Training</div>
@@ -241,3 +242,33 @@ export function DaySheet({ date, onClose }) {
   );
 }
 
+
+function StepsRow({ date, row }) {
+  const toast = useToast();
+  const [edit, setEdit] = useState(false);
+  const [steps, setSteps] = useState(row?.steps ?? null);
+  const save = async () => {
+    try {
+      await db.upsert('day_stats', { date, steps }, 'user_id,date');
+      invalidate(`range:day:${date}`); refreshAll(); setEdit(false);
+    } catch (e) { toast(`Couldn't save steps: ${e.message}`, { error: true }); }
+  };
+  if (edit) {
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-sm">👟</span>
+        <NumInput value={steps} onChange={setSteps} className="h-9 w-32" autoFocus />
+        <span className="text-sm font-light text-neutral-500">steps</span>
+        <Button size="sm" onClick={save}>Save</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="text-sm">
+      <button onClick={() => setEdit(true)} className="text-left">
+        👟 {row?.steps ? <><b>{row.steps.toLocaleString('en-IN')}</b> steps</> : <span className="text-neutral-400 font-light">Add steps</span>}
+      </button>
+      {row?.note && <div className="text-xs font-light text-neutral-500 mt-1 italic">{row.note}</div>}
+    </div>
+  );
+}

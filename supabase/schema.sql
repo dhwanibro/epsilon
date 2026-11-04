@@ -158,11 +158,22 @@ create table if not exists public.periods (
   unique (user_id, start_date)
 );
 
+-- ---------- daily stats (steps, day note) ----------
+create table if not exists public.day_stats (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  date date not null,
+  steps int,
+  note text,
+  created_at timestamptz default now(),
+  unique (user_id, date)
+);
+
 -- ---------- RLS for every user-owned table ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['split_days','workouts','lift_sets','food_entries','saved_meals','weigh_ins','periods']
+  foreach t in array array['split_days','workouts','lift_sets','food_entries','saved_meals','weigh_ins','periods','day_stats']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);

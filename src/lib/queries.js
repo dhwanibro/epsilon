@@ -8,7 +8,7 @@ export const BUNDLE_DAYS = 120;
 /** Everything the dashboard/coach needs, in one go. */
 export async function loadBundle() {
   const from = addDays(today(), -BUNDLE_DAYS);
-  const [splits, workouts, sets, food, weighIns, periods, meals] = await Promise.all([
+  const [splits, workouts, sets, food, weighIns, periods, meals, days] = await Promise.all([
     db.list('split_days', { eq: { archived: false }, order: [['position', true]] }),
     db.list('workouts', { gte: { date: from }, order: [['date', false], ['created_at', false]] }),
     db.list('lift_sets', { gte: { date: from }, order: [['date', false], ['set_no', true]] }),
@@ -16,21 +16,23 @@ export async function loadBundle() {
     db.list('weigh_ins', { order: [['date', true]] }),
     db.list('periods', { order: [['start_date', true]] }),
     db.list('saved_meals', { order: [['uses', false], ['name', true]] }),
+    db.list('day_stats', { gte: { date: from }, order: [['date', true]] }).catch(() => []), // table added later; tolerate missing
   ]);
-  return { splits, workouts, sets, food, weighIns, periods, meals };
+  return { splits, workouts, sets, food, weighIns, periods, meals, days };
 }
 
 export const refreshAll = () => invalidate('bundle', 'range', 'ex:');
 
 /** For the calendar / day view (any month, not just the recent window). */
 export async function loadRange(from, to) {
-  const [workouts, food, weighIns, sets] = await Promise.all([
+  const [workouts, food, weighIns, sets, days] = await Promise.all([
     db.list('workouts', { gte: { date: from }, lte: { date: to }, order: [['date', true]] }),
     db.list('food_entries', { gte: { date: from }, lte: { date: to }, order: [['date', true], ['created_at', true]] }),
     db.list('weigh_ins', { gte: { date: from }, lte: { date: to } }),
     db.list('lift_sets', { gte: { date: from }, lte: { date: to }, order: [['set_no', true]] }),
+    db.list('day_stats', { gte: { date: from }, lte: { date: to } }).catch(() => []),
   ]);
-  return { workouts, food, weighIns, sets };
+  return { workouts, food, weighIns, sets, days };
 }
 
 /** Full history for one exercise (for progress charts). */

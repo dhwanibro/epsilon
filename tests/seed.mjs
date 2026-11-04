@@ -4,7 +4,7 @@ import { today, addDays } from '../src/lib/dates.js';
 export function seed() {
   let n = 0; const id = () => `id-${++n}`; const U = 'demo-user';
   const db = { profiles: [{ id: U, user_id: U, name: 'Venz', sex: 'female', birth_year: 2005, height_cm: 163, activity_level: 'high', goal: 'cut', deficit_kcal: 400, track_cycle: true, cycle_length: 28, period_length: 5, v2_onboarded: true }],
-    split_days: [], workouts: [], lift_sets: [], food_entries: [], saved_meals: [], weigh_ins: [], periods: [] };
+    split_days: [], day_stats: [], workouts: [], lift_sets: [], food_entries: [], saved_meals: [], weigh_ins: [], periods: [] };
   PRESETS.glute4.days.forEach((d, i) => db.split_days.push({ id: id(), user_id: U, name: d.name, color: d.color, position: i, exercises: d.exercises, archived: false }));
   const T = today();
   let rot = 0;
@@ -33,6 +33,8 @@ export function seed() {
   }
   db.saved_meals.push({ id: id(), user_id: U, name: 'Yogurt + whey bowl', items: [{ name: 'Yogurt + whey bowl', qty: '1 bowl', kcal: 320, protein: 38, carbs: 22, fat: 7 }], kcal: 320, protein: 38, carbs: 22, fat: 7, uses: 20 });
   db.saved_meals.push({ id: id(), user_id: U, name: 'Black coffee', items: [], kcal: 5, protein: 0, carbs: 1, fat: 0, uses: 3 });
+  db.workouts.push({ id: id(), user_id: U, date: addDays(T, -2), kind: 'lift', title: 'Legs', split_day_id: null, finished: true, created_at: addDays(T, -2) + 'T09:00:00Z' });
+  for (let i = 1; i < 20; i++) db.day_stats.push({ id: id(), user_id: U, date: addDays(T, -i), steps: 12000 + (i * 1300) % 15000 });
   db.periods.push({ id: id(), user_id: U, start_date: addDays(T, -40), end_date: addDays(T, -36) }, { id: id(), user_id: U, start_date: addDays(T, -12) });
   return db;
 }

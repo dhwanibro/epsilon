@@ -7,7 +7,8 @@ import { cycleStats, phaseOn, nextPeriod } from './cycle.js';
 export function dailyTotals(food) {
   const m = new Map();
   for (const f of food) {
-    const d = m.get(f.date) || { date: f.date, kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    const d = m.get(f.date) || { date: f.date, kcal: 0, protein: 0, carbs: 0, fat: 0, macrosKnown: false };
+    if (Number(f.protein) > 0 || Number(f.carbs) > 0) d.macrosKnown = true;
     d.kcal += Number(f.kcal) || 0; d.protein += Number(f.protein) || 0;
     d.carbs += Number(f.carbs) || 0; d.fat += Number(f.fat) || 0;
     m.set(f.date, d);
@@ -49,8 +50,9 @@ export function insights({ profile, splits, workouts, sets, food, weighIns, peri
   const last7 = days.filter((d) => d.date > addDays(date, -7) && d.date < date && d.kcal > 300);
 
   // 1 — protein
-  if (last7.length >= 3 && tgt?.protein) {
-    const p = last7.reduce((a, d) => a + d.protein, 0) / last7.length;
+  const withMacros = last7.filter((d) => d.macrosKnown);
+  if (withMacros.length >= 3 && tgt?.protein) {
+    const p = withMacros.reduce((a, d) => a + d.protein, 0) / withMacros.length;
     if (p < tgt.protein * 0.85) {
       out.push({ tone: 'warn', icon: '🥩', title: `Protein is low: ~${Math.round(p)}g/day vs ${tgt.protein}g`,
         detail: 'In a deficit, protein is what tells your body to keep muscle. An extra scoop of whey or 200g Greek yogurt closes most of the gap.' });
@@ -114,7 +116,7 @@ export function insights({ profile, splits, workouts, sets, food, weighIns, peri
 }
 
 /** Compact JSON for the AI coach. No raw logs — just the shape of things. */
-export function coachSummary({ profile, splits, workouts, sets, food, weighIns, periods, tgt }) {
+export function coachSummary({ profile, splits, workouts, sets, food, weighIns, periods, tgt, days: dayStats }) {
   const date = todayStr();
   const { phase, stats, tr, ctx, latestWeight } = buildContext({ profile, periods, weighIns });
   const status = exerciseStatus(splits, sets, ctx);
@@ -132,7 +134,8 @@ export function coachSummary({ profile, splits, workouts, sets, food, weighIns, 
       lifts: count('lift'), runs: count('run'), squash: count('squash'), other: recent.length - count('lift') - count('run') - count('squash'),
       run_km: Math.round(recent.filter((w) => w.kind === 'run').reduce((a, w) => a + (Number(w.distance_km) || 0), 0) * 10) / 10,
     },
-    nutrition_last_14_days: days.map((d) => ({ date: d.date, kcal: Math.round(d.kcal), protein: Math.round(d.protein) })),
+    nutrition_last_14_days: days.map((d) => ({ date: d.date, kcal: Math.round(d.kcal), protein: d.macrosKnown ? Math.round(d.protein) : null })),
+    steps_last_14_days: (dayStats || []).filter((d) => d.date >= addDays(date, -14) && d.steps).map((d) => ({ date: d.date, steps: d.steps })),
     lifts: status.map((s) => ({
       day: s.day, exercise: s.ex.name, rep_range: `${s.ex.rep_min}-${s.ex.rep_max}`,
       last_sessions: s.hist.slice(0, 4).map((h) => ({ date: h.date, sets: h.sets.map((x) => `${x.weight}x${x.reps}`).join(' '), e1rm: Math.round(bestE1rm(h)) })),
