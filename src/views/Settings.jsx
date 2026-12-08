@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, Upload, Download, LogOut, Pencil } from 'lucide-react';
 import { useAppData } from '../context';
 import { useUi } from '../App';
@@ -11,6 +11,7 @@ import { ACTIVITY_LABELS } from '../engines/body';
 import { PRESETS, COLORS, colorOf } from '../engines/defaults';
 import { stravaActivities } from '../engines/stravaCsv';
 import { today } from '../lib/dates';
+import { exerciseCatalog, GROUPS } from '../engines/library';
 
 export default function Settings({ onClose }) {
   const app = useAppData();
@@ -229,7 +230,17 @@ const blankEx = () => ({ name: '', sets: 3, rep_min: 8, rep_max: 12, increment: 
 
 export function DayEditor({ day, onClose, onSaved }) {
   const toast = useToast();
-  const [d, setD] = useState(() => ({ ...day, exercises: (day.exercises || []).map((e) => ({ ...e })) }));
+  const { b } = useAppData();
+  const catalog = useMemo(() => exerciseCatalog(b.splits, b.sets || []), [b.splits, b.sets]);
+  const byGroup = useMemo(() => GROUPS.map(([k, label]) => [label, catalog.filter((x) => x.group === k).sort((x, y) => x.name.localeCompare(y.name))]).filter(([, xs]) => xs.length), [catalog]);
+  const known = useMemo(() => new Set(catalog.map((x) => x.name)), [catalog]);
+  const [d, setD] = useState(() => ({ ...day, exercises: (day.exercises || []).map((e) => ({ ...e, _custom: !!e.name && !known.has(e.name) })) }));
+  // picking from the list fills in sensible defaults (rep range, jump, type); your start weight is kept
+  const pickEx = (i, name) => {
+    if (name === '__custom') return setEx(i, '_custom', true);
+    const c = catalog.find((x) => x.name === name);
+    setD((s) => ({ ...s, exercises: s.exercises.map((e, j) => (j === i ? { ...e, name, ...(c ? { sets: c.sets, rep_min: c.rep_min, rep_max: c.rep_max, increment: c.increment, kind: c.kind || 'weighted' } : {}), _custom: false } : e)) }));
+  };
   const [busy, setBusy] = useState(false);
   const setEx = (i, k, v) => setD((s) => ({ ...s, exercises: s.exercises.map((e, j) => (j === i ? { ...e, [k]: v } : e)) }));
   const moveEx = (i, dir) => setD((s) => {
@@ -241,7 +252,7 @@ export function DayEditor({ day, onClose, onSaved }) {
   const save = async () => {
     setBusy(true);
     try {
-      const exercises = d.exercises.filter((e) => e.name.trim()).map((e) => ({ ...e, name: e.name.trim(), alt: (e.alt || '').trim() }));
+      const exercises = d.exercises.filter((e) => e.name.trim()).map(({ _custom, ...e }) => ({ ...e, name: e.name.trim(), alt: (e.alt || '').trim() })); // eslint-disable-line no-unused-vars
       const row = { name: d.name.trim() || 'Day', color: d.color, exercises, position: d.position ?? 0 };
       if (d.id) await db.update('split_days', d.id, row); else await db.insert('split_days', row);
       onSaved();
@@ -265,7 +276,23 @@ export function DayEditor({ day, onClose, onSaved }) {
         {d.exercises.map((e, i) => (
           <div key={i} className="rounded-xl border border-neutral-200 p-3 space-y-2">
             <div className="flex gap-1">
-              <Input value={e.name} onChange={(x) => setEx(i, 'name', x.target.value)} placeholder="Exercise name" className="h-10" />
+              {e._custom ? (
+                <div className="flex-1 flex gap-1 min-w-0">
+                  <Input value={e.name} onChange={(x) => setEx(i, 'name', x.target.value)} placeholder="Exercise name" className="h-10" autoFocus />
+                  <button onClick={() => setEx(i, '_custom', false)} className="h-10 px-2 text-xs text-neutral-500 shrink-0">List</button>
+                </div>
+              ) : (
+                <div className="relative flex-1 min-w-0">
+                <Select value={known.has(e.name) ? e.name : ''} onChange={(x) => pickEx(i, x.target.value)} className="h-10 w-full pr-8">
+                  <option value="" disabled>Choose exercise</option>
+                  {byGroup.map(([label, xs]) => (
+                    <optgroup key={label} label={label}>{xs.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</optgroup>
+                  ))}
+                  <option value="__custom">Type my own…</option>
+                </Select>
+                <ChevronDown className="h-4 w-4 text-neutral-400 absolute right-2.5 top-3 pointer-events-none" />
+                </div>
+              )}
               <button onClick={() => moveEx(i, -1)} className="h-10 w-8 flex items-center justify-center text-neutral-400" aria-label="Up"><ChevronUp className="h-4 w-4" /></button>
               <button onClick={() => moveEx(i, 1)} className="h-10 w-8 flex items-center justify-center text-neutral-400" aria-label="Down"><ChevronDown className="h-4 w-4" /></button>
               <button onClick={() => setD((s) => ({ ...s, exercises: s.exercises.filter((_, j) => j !== i) }))} className="h-10 w-8 flex items-center justify-center text-neutral-400 hover:text-rose-600" aria-label="Remove"><Trash2 className="h-4 w-4" /></button>
@@ -283,11 +310,12 @@ export function DayEditor({ day, onClose, onSaved }) {
                 </Select>
               </Field>
               <Field label="Start kg"><NumInput value={e.start_weight} onChange={(v) => setEx(i, 'start_weight', v)} className="h-9" placeholder="–" /></Field>
-              <Field label="Swap option"><Input value={e.alt || ''} onChange={(x) => setEx(i, 'alt', x.target.value)} className="h-9 text-sm" placeholder="optional" /></Field>
+              <Field label="Swap option"><Input value={e.alt || ''} onChange={(x) => setEx(i, 'alt', x.target.value)} className="h-9 text-sm" placeholder="optional" list="ex-names" /></Field>
             </div>
             <label className="flex items-center gap-2 text-xs text-neutral-600"><input type="checkbox" className="accent-neutral-900" checked={!!e.priority} onChange={(x) => setEx(i, 'priority', x.target.checked)} />Priority lift</label>
           </div>
         ))}
+        <datalist id="ex-names">{catalog.map((x) => <option key={x.name} value={x.name} />)}</datalist>
         <Button variant="outline" className="w-full" onClick={() => setD((s) => ({ ...s, exercises: [...s.exercises, blankEx()] }))}><Plus className="h-4 w-4" />Add exercise</Button>
       </div>
     </Sheet>
