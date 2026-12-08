@@ -4,6 +4,23 @@ A personal training app: lifts with automatic progressive-overload suggestions, 
 
 **Stack:** React + Vite + Tailwind · Supabase (database + login) · Vercel (hosting + one serverless function for AI) · Google Gemini free tier.
 
+## Screenshots
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/home.png" width="200" alt="Home: cut progress, morning check, readiness"><br><sub>Home: cut progress, morning check, readiness</sub></td>
+<td align="center"><img src="docs/screenshots/home-2.png" width="200" alt="Today: macros left, energy over the week"><br><sub>Today: macros left, energy over the week</sub></td>
+<td align="center"><img src="docs/screenshots/calendar.png" width="200" alt="Calendar: sessions, steps, kcal, cycle, phases"><br><sub>Calendar: sessions, steps, kcal, cycle, phases</sub></td>
+<td align="center"><img src="docs/screenshots/log-food.png" width="200" alt="Log anything: paste macros from ChatGPT"><br><sub>Log anything: paste macros from ChatGPT</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/train.png" width="200" alt="Build a session by muscle group"><br><sub>Build a session by muscle group</sub></td>
+<td align="center"><img src="docs/screenshots/progress-strength.png" width="200" alt="Strength: weekly sets, lift trends"><br><sub>Strength: weekly sets, lift trends</sub></td>
+<td align="center"><img src="docs/screenshots/progress-running.png" width="200" alt="Running: VO2max, race times, paces"><br><sub>Running: VO2max, race times, paces</sub></td>
+<td align="center"><img src="docs/screenshots/phase.png" width="200" alt="Phases: cut taper and maintenance weeks"><br><sub>Phases: cut taper and maintenance weeks</sub></td>
+</tr>
+</table>
+
 ---
 
 ## Setup (about 15 minutes, all free)
