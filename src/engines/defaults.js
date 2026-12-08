@@ -73,10 +73,10 @@ export const COLORS = {
 export const colorOf = (c) => COLORS[c] || COLORS.slate;
 
 export const KIND = {
-  lift: { label: 'Lift', emoji: '🏋️', dot: 'bg-violet-500' },
-  run: { label: 'Run', emoji: '🏃‍♀️', dot: 'bg-blue-500', ring: 'border-blue-600' },
-  squash: { label: 'Squash', emoji: '🎾', dot: 'bg-emerald-500', ring: 'border-emerald-600' },
-  walk: { label: 'Walk', emoji: '🚶‍♀️', dot: 'bg-teal-400', ring: 'border-teal-500' },
-  ride: { label: 'Ride', emoji: '🚴‍♀️', dot: 'bg-orange-400', ring: 'border-orange-500' },
-  other: { label: 'Other', emoji: '⚡️', dot: 'bg-slate-400', ring: 'border-slate-500' },
+  lift: { label: 'Lift', dot: 'bg-neutral-900', ring: 'border-neutral-900' },
+  run: { label: 'Run', dot: 'bg-blue-500', ring: 'border-blue-600' },
+  squash: { label: 'Squash', dot: 'bg-emerald-500', ring: 'border-emerald-600' },
+  walk: { label: 'Walk', dot: 'bg-teal-400', ring: 'border-teal-500' },
+  ride: { label: 'Ride', dot: 'bg-orange-400', ring: 'border-orange-500' },
+  other: { label: 'Other', dot: 'bg-slate-400', ring: 'border-slate-500' },
 };

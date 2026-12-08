@@ -10,7 +10,8 @@ export const ACTIVITY_LABELS = {
   very_high: 'Twice a day / athlete',
 };
 
-export function bmr({ weight, height_cm, birth_year, sex }) {
+export function bmr({ weight, height_cm, birth_year, sex, resting_kcal }) {
+  if (Number(resting_kcal) > 800) return Number(resting_kcal); // your own number (e.g. watch resting energy) wins
   if (!weight || !height_cm || !birth_year) return null;
   const age = new Date().getFullYear() - birth_year;
   const s = sex === 'male' ? 5 : sex === 'female' ? -161 : -78;
@@ -82,4 +83,28 @@ export function measuredTdee(dailyKcal, tr, end, days = 28) {
   const avgIntake = logged.reduce((a, d) => a + d.kcal, 0) / logged.length;
   const kgPerDay = (last.trend - first.trend) / span;
   return Math.round((avgIntake - kgPerDay * 7700) / 10) * 10;
+}
+
+/**
+ * Maintenance measured from your own data, MacroFactor-style:
+ *   maintenance ≈ average intake − (rate of weight change × 7700 kcal/kg)
+ * Uses a straight-line fit through raw weigh-ins (responds faster than the smoothed trend),
+ * complete days only (today is still being logged), and reports how confident it is.
+ */
+export function measuredEnergy(dailyKcal, weighIns, end, days = 28) {
+  const last = addDays(end, -1);               // exclude today's partial log
+  const start = addDays(last, -days + 1);
+  const logged = dailyKcal.filter((d) => d.date >= start && d.date <= last && d.kcal > 600);
+  const w = (weighIns || []).filter((x) => x.date >= start && x.date <= end).map((x) => ({ t: diffDays(x.date, start), kg: Number(x.weight_kg) })).sort((a, z) => a.t - z.t);
+  if (logged.length < 7 || w.length < 3) return null;
+  const span = w[w.length - 1].t - w[0].t;
+  if (span < 7) return null;
+  const mt = w.reduce((a, p) => a + p.t, 0) / w.length, mk = w.reduce((a, p) => a + p.kg, 0) / w.length;
+  let num = 0, den = 0;
+  for (const p of w) { num += (p.t - mt) * (p.kg - mk); den += (p.t - mt) ** 2; }
+  const kgPerDay = den ? num / den : 0;
+  const avgIntake = logged.reduce((a, d) => a + d.kcal, 0) / logged.length;
+  const tdee = Math.round((avgIntake - kgPerDay * 7700) / 10) * 10;
+  const confidence = Math.min(1, logged.length / 21) * Math.min(1, span / 21) * Math.min(1, w.length / 8);
+  return { tdee, avgIntake: Math.round(avgIntake), kgPerWeek: Math.round(kgPerDay * 7 * 100) / 100, logged: logged.length, weighIns: w.length, span, confidence: Math.round(confidence * 100) / 100 };
 }

@@ -8,7 +8,7 @@ export const BUNDLE_DAYS = 120;
 /** Everything the dashboard/coach needs, in one go. */
 export async function loadBundle() {
   const from = addDays(today(), -BUNDLE_DAYS);
-  const [splits, workouts, sets, food, weighIns, periods, meals, days] = await Promise.all([
+  const [splits, workouts, sets, food, weighIns, periods, meals, days, phases] = await Promise.all([
     db.list('split_days', { eq: { archived: false }, order: [['position', true]] }),
     db.list('workouts', { gte: { date: from }, order: [['date', false], ['created_at', false]] }),
     db.list('lift_sets', { gte: { date: from }, order: [['date', false], ['set_no', true]] }),
@@ -17,8 +17,9 @@ export async function loadBundle() {
     db.list('periods', { order: [['start_date', true]] }),
     db.list('saved_meals', { order: [['uses', false], ['name', true]] }),
     db.list('day_stats', { gte: { date: from }, order: [['date', true]] }).catch(() => []), // table added later; tolerate missing
+    db.list('phases', { order: [['start_date', true]] }).catch(() => []),
   ]);
-  return { splits, workouts, sets, food, weighIns, periods, meals, days };
+  return { splits, workouts, sets, food, weighIns, periods, meals, days, phases };
 }
 
 export const refreshAll = () => invalidate('bundle', 'range', 'ex:');

@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase';
 export function Logo({ className = 'w-20 h-20', emoji = 'text-4xl' }) {
   return (
     <div className={`bg-neutral-900 rounded-2xl flex items-center justify-center shrink-0 ${className}`}>
-      <span className={emoji}>🎯</span>
+      <span className={`serif text-neutral-50 leading-none -mt-1 ${emoji}`}>ε</span>
     </div>
   );
 }

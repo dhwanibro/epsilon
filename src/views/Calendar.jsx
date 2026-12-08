@@ -9,6 +9,7 @@ import { loadRange } from '../lib/queries';
 import { colorOf, KIND } from '../engines/defaults';
 import { predictedPeriodDays, phaseOn } from '../engines/cycle';
 import { dailyTotals } from '../engines/insights';
+import { phaseAt, PHASES } from '../engines/phases';
 
 export function periodDays(periods, stats) {
   const s = new Set();
@@ -65,7 +66,7 @@ function pillCls(w, splitColor) {
 
 // ------------------------------------------------------------------ page
 export default function Calendar() {
-  const { b, tgt, stats, profile } = useAppData();
+  const { b, tgtFor, stats, profile, phases } = useAppData();
   const ui = useUi();
   const [view, setView] = useState(() => { try { return localStorage.getItem('cal-view') || 'month'; } catch { return 'month'; } });
   const setV = (v) => { setView(v); try { localStorage.setItem('cal-view', v); } catch { /* ignore */ } };
@@ -110,7 +111,9 @@ export default function Calendar() {
     };
   }, [data]);
 
-  const common = { byDay, splitColor, splitName, periodSet, predicted, tgt, onOpen: (d) => ui.openSheet('day', { date: d }) };
+  const dayTgt = (d) => tgtFor(d, data).kcal;
+  const phaseOf = (d) => phaseAt(phases, d);
+  const common = { byDay, splitColor, splitName, periodSet, predicted, dayTgt, phaseOf, onOpen: (d) => ui.openSheet('day', { date: d }) };
 
   return (
     <div>
@@ -133,11 +136,11 @@ export default function Calendar() {
         ? <MonthGrid month={month} {...common} />
         : <ListView month={month} end={end} {...common} />}
 
-      <Legend splits={b.splits} cycle={profile.track_cycle} />
+      <Legend splits={b.splits} cycle={profile.track_cycle} phases={phases} onPhase={() => ui.openSheet('phase')} />
 
       {summary && (
         <Card className="p-5 mt-4">
-          <div className="text-lg font-light mb-4">This month</div>
+          <div className="serif italic text-[22px] mb-4">This month</div>
           <div className="grid grid-cols-3 gap-y-5 text-center">
             <Stat v={summary.lifts} l="lifts" /><Stat v={summary.km || 0} l={`km run (${summary.runs})`} /><Stat v={summary.squash} l="squash" />
             <Stat v={summary.kcal ?? '–'} l="avg kcal" /><Stat v={summary.protein ?? '–'} l="avg protein" /><Stat v={summary.logged} l="days logged" />
@@ -150,7 +153,7 @@ export default function Calendar() {
 }
 
 // ------------------------------------------------------------------ month grid
-function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, tgt, onOpen }) {
+function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, dayTgt, phaseOf, onOpen }) {
   const lead = (parse(month).getDay() + 6) % 7; // Monday first
   const cells = [...Array(lead).fill(null), ...Array.from({ length: daysInMonth(month) }, (_, i) => addDays(month, i))];
   while (cells.length % 7) cells.push(null);
@@ -169,7 +172,8 @@ function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, 
           const per = periodSet.has(d);
           const pred = !per && predicted.has(d);
           const kc = info?.food?.kcal;
-          const ratio = kc && tgt.kcal ? kc / tgt.kcal : 0;
+          const ratio = kc ? kc / dayTgt(d) : 0;
+          const steps = info?.steps;
           const shown = ws.slice(0, 3);
           return (
             <button key={d} onClick={() => onOpen(d)}
@@ -177,7 +181,8 @@ function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, 
                 ws.length ? 'bg-white border-neutral-200' : 'bg-neutral-50/60 border-transparent',
                 per && 'bg-rose-50 border-rose-200', pred && 'border-dashed border-rose-300',
                 isToday && 'ring-1 ring-neutral-900', 'hover:border-neutral-400')}>
-              <div className="flex items-center justify-between px-0.5">
+              {phaseOf(d) && <span className="absolute top-0 inset-x-0 h-[4px] rounded-t-lg" style={{ background: phaseOf(d).color }} title={phaseOf(d).label} />}
+              <div className="flex items-center justify-between px-0.5 mt-[3px]">
                 <span className={cx('text-[12px] tabular-nums leading-none', isToday ? 'font-medium text-neutral-900' : d > today() ? 'text-neutral-300' : 'text-neutral-500')}>{parse(d).getDate()}</span>
                 {per && <span className="h-1.5 w-1.5 rounded-full bg-rose-400" title="Period" />}
               </div>
@@ -189,8 +194,9 @@ function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, 
                   </span>
                 ))}
                 {ws.length > 3 && <span className="text-[10px] text-neutral-400 px-1">+{ws.length - 3}</span>}
-                {!ws.length && d < today() && kc ? <span className="text-[10px] text-neutral-300 px-1 font-light">Rest</span> : null}
+                {!ws.length && d < today() && (kc || steps) ? <span className="text-[10px] text-neutral-300 px-1 font-light">Rest</span> : null}
               </div>
+              {steps ? <div className="mt-1 px-0.5 text-[9px] sm:text-[10px] font-light text-neutral-500 tabular-nums whitespace-nowrap overflow-hidden">{Math.round(steps / 1000)}k</div> : null}
               {kc ? (
                 <div className="mt-auto pt-1 px-0.5">
                   <div className="text-[9px] sm:text-[10px] tabular-nums text-neutral-400 leading-none mb-[3px]">{Math.round(kc)}</div>
@@ -208,7 +214,7 @@ function MonthGrid({ month, byDay, splitColor, splitName, periodSet, predicted, 
 }
 
 // ------------------------------------------------------------------ list view
-function ListView({ month, end, byDay, splitColor, splitName, periodSet, tgt, onOpen }) {
+function ListView({ month, end, byDay, splitColor, splitName, periodSet, dayTgt, phaseOf, onOpen }) {
   const last = end < today() ? end : today();
   const days = [];
   for (let d = last; d >= month; d = addDays(d, -1)) days.push(d);
@@ -232,7 +238,10 @@ function ListView({ month, end, byDay, splitColor, splitName, periodSet, tgt, on
         return (
           <Card key={wk} className="overflow-hidden">
             <div className="px-4 py-3 bg-neutral-50 border-b border-neutral-200 flex items-center justify-between gap-2">
-              <div className="text-sm font-normal">Week of {fmt(wk, { day: 'numeric', month: 'short' })}</div>
+              <div className="text-sm font-normal flex items-center gap-2">
+                Week of {fmt(wk, { day: 'numeric', month: 'short' })}
+                {phaseOf(ds[0]) && <span className={cx('text-[10px] rounded-full px-2 py-0.5', phaseOf(ds[0]).soft)}>{phaseOf(ds[0]).label}{phaseOf(ds[0]).base ? ` · ${phaseOf(ds[0]).base}` : ''}</span>}
+              </div>
               <div className="text-xs font-light text-neutral-500 tabular-nums">
                 {[lifts && `${lifts} lift${lifts > 1 ? 's' : ''}`, km && `${km} km`, sq && `${sq} squash`].filter(Boolean).join(' · ') || 'No sessions'}
               </div>
@@ -252,14 +261,14 @@ function ListView({ month, end, byDay, splitColor, splitName, periodSet, tgt, on
                     <div className="flex-1 min-w-0 flex flex-wrap content-center gap-1.5">
                       {w.length ? w.map((x) => (
                         <span key={x.id} className={cx('rounded-md px-2 py-1 text-xs font-normal', pillCls(x, splitColor))}>
-                          {KIND[x.kind]?.emoji} {longLabel(x, splitName[x.split_day_id])}
+                          {longLabel(x, splitName[x.split_day_id])}
                         </span>
                       )) : <span className="text-sm font-light text-neutral-400">Rest</span>}
-                      {info?.steps ? <span className="rounded-md px-2 py-1 text-xs font-light bg-neutral-50 text-neutral-500">👟 {Math.round(info.steps / 1000)}k</span> : null}
+                      {info?.steps ? <span className="rounded-md px-2 py-1 text-xs font-light bg-neutral-50 text-neutral-500">{Math.round(info.steps / 1000)}k steps</span> : null}
                     </div>
                     <div className="shrink-0 text-right self-center">
                       {kc ? <>
-                        <div className={cx('text-sm tabular-nums', kc > tgt.kcal * 1.1 ? 'text-amber-600' : 'text-neutral-900')}>{Math.round(kc)}</div>
+                        <div className={cx('text-sm tabular-nums', kc > dayTgt(d) * 1.1 ? 'text-amber-600' : 'text-neutral-900')}>{Math.round(kc)}</div>
                         <div className="text-[11px] font-light text-neutral-400 tabular-nums">{info.food.macrosKnown ? `${Math.round(info.food.protein)}g P` : 'kcal'}</div>
                       </> : <div className="text-[11px] font-light text-neutral-300">no food</div>}
                     </div>
@@ -275,10 +284,15 @@ function ListView({ month, end, byDay, splitColor, splitName, periodSet, tgt, on
 }
 
 // ------------------------------------------------------------------ legend etc.
-function Legend({ splits, cycle }) {
+function Legend({ splits, cycle, phases, onPhase }) {
   const pill = (cls, label) => <span key={label} className={cx('rounded-[5px] px-1.5 py-[2px] text-[11px]', cls)}>{label}</span>;
+  const kinds = [...new Set((phases || []).map((p) => p.kind))];
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-500 mt-3 px-1">
+      {kinds.map((k) => (
+        <button key={k} onClick={onPhase} className="flex items-center gap-1 mr-1"><span className="h-[4px] w-5 rounded-full" style={{ background: PHASES[k].color }} />{PHASES[k].label}</button>
+      ))}
+      {!kinds.length && <button onClick={onPhase} className="mr-2 underline underline-offset-2">Add phases</button>}
       {splits.map((s) => pill(colorOf(s.color).soft, s.name))}
       {pill('bg-neutral-900 text-white', 'Other lift')}
       {pill('bg-white ring-1 ring-inset ring-blue-300 text-blue-700', 'Run')}
@@ -293,13 +307,13 @@ function Legend({ splits, cycle }) {
   );
 }
 
-const Stat = ({ v, l }) => <div><div className="text-2xl font-light tabular-nums">{v}</div><div className="text-[11px] font-light text-neutral-500">{l}</div></div>;
+const Stat = ({ v, l }) => <div><div className="serif text-2xl tabular-nums">{v}</div><div className="text-[11px] font-light text-neutral-500">{l}</div></div>;
 
 function PhaseStrip({ stats }) {
   const days = Array.from({ length: 14 }, (_, i) => addDays(today(), i));
   return (
     <Card className="p-5 mt-3">
-      <div className="text-lg font-light mb-3">Next 2 weeks <span className="text-sm text-neutral-500">· cycle ≈ {stats.avg} days</span></div>
+      <div className="serif italic text-[22px] mb-3">Next 2 weeks <span className="text-sm text-neutral-500">· cycle ≈ {stats.avg} days</span></div>
       <div className="flex gap-1">
         {days.map((d) => {
           const p = phaseOn(d, stats);

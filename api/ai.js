@@ -46,7 +46,7 @@ Principles:
   swings (late luteal / period), appetite changes, and heat/perceived effort in the luteal phase. Don't overstate it.
 - Running and squash add fatigue and energy cost; consider them when judging recovery and calories.
 - Flag real problems (too fast weight loss, low protein, neglected muscle groups, stalls) before praise.
-Return 3–5 tips. Each tip: a short title (max 8 words) and a detail (max 40 words) with a concrete action.
+Return 3–4 tips. Each tip: a short title (max 7 words) and a detail (max 22 words) with one concrete action. No emojis, no filler, no praise.
 headline: one sentence on the overall picture. next_session: what to focus on in the next lifting session (max 30 words).`;
 
 const COACH_SCHEMA = {

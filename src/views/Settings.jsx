@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, Upload, Download, LogOut, Pencil } from 'lucide-react';
 import { useAppData } from '../context';
 import { useUi } from '../App';
@@ -7,22 +7,20 @@ import { db } from '../lib/db';
 import { DEMO } from '../lib/supabase';
 import { refreshAll } from '../lib/queries';
 import { invalidate } from '../lib/store';
-import { ACTIVITY_LABELS, measuredTdee } from '../engines/body';
-import { dailyTotals } from '../engines/insights';
+import { ACTIVITY_LABELS } from '../engines/body';
 import { PRESETS, COLORS, colorOf } from '../engines/defaults';
 import { stravaActivities } from '../engines/stravaCsv';
 import { today } from '../lib/dates';
 
 export default function Settings({ onClose }) {
   const app = useAppData();
-  const { profile, saveProfile, tgt, b, user, signOut, tr } = app;
+  const { profile, saveProfile, tgt, b, user, signOut, tr, calibration, phaseToday: ph } = app;
   const ui = useUi();
   const toast = useToast();
   const [p, setP] = useState(profile);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => { setP((s) => ({ ...s, [k]: v?.target ? v.target.value : v })); setDirty(true); };
-  const measured = useMemo(() => measuredTdee(dailyTotals(b.food), tr, today()), [b.food, tr]);
 
   const save = async () => {
     setBusy(true);
@@ -30,12 +28,12 @@ export default function Settings({ onClose }) {
       const { id, created_at, updated_at, user_id, ...patch } = p; // eslint-disable-line no-unused-vars
       await saveProfile(patch);
       setDirty(false); toast('Saved');
-    } catch (e) { toast(e.message, { error: true }); } finally { setBusy(false); }
+    } catch (e) { toast(e.message, { error: true, duration: 9000 }); } finally { setBusy(false); }
   };
 
   return (
     <div className="min-h-dvh pb-28">
-      <header className="sticky top-0 z-30 bg-[#fafafa]/95 backdrop-blur border-b border-neutral-200 pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 bg-neutral-50/95 backdrop-blur border-b border-neutral-200 pt-[env(safe-area-inset-top)]">
         <div className="max-w-xl mx-auto px-3 h-14 flex items-center gap-2">
           <button onClick={onClose} className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-neutral-200/60" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
           <div className="font-normal flex-1">Settings</div>
@@ -53,11 +51,12 @@ export default function Settings({ onClose }) {
             <Field label="Height (cm)"><NumInput value={p.height_cm} onChange={set('height_cm')} /></Field>
             <Field label="Birth year"><NumInput value={p.birth_year} onChange={set('birth_year')} /></Field>
           </div>
+          <Field label="Resting burn (kcal/day)" hint={`From your watch's resting energy, if you trust it. Blank = formula (${tgt.bmr && !p.resting_kcal ? `~${tgt.bmr}` : 'Mifflin'}).`}><NumInput value={p.resting_kcal} onChange={set('resting_kcal')} placeholder="auto" /></Field>
           <Field label="Activity"><Select value={p.activity_level || 'moderate'} onChange={set('activity_level')}>{Object.entries(ACTIVITY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-          <div className="grid grid-cols-2 gap-2">
+          {!ph && <div className="grid grid-cols-2 gap-2">
             <Field label="Goal"><Select value={p.goal || 'cut'} onChange={set('goal')}><option value="cut">Lose fat</option><option value="maintain">Maintain</option><option value="gain">Build</option></Select></Field>
             {p.goal !== 'maintain' && <Field label={p.goal === 'cut' ? 'Deficit (kcal/day)' : 'Surplus (kcal/day)'}><NumInput value={p.deficit_kcal} onChange={set('deficit_kcal')} /></Field>}
-          </div>
+          </div>}
           <div className="flex items-center justify-between rounded-lg border border-neutral-200 px-3 py-2.5">
             <div>
               <div className="text-xs text-neutral-500">Body weight</div>
@@ -70,23 +69,65 @@ export default function Settings({ onClose }) {
 
         <SectionTitle>Daily targets</SectionTitle>
         <Card className="p-4 space-y-3">
-          <p className="text-sm text-neutral-600">
-            Current: <b>{tgt.kcal} kcal</b> · P {tgt.protein}g · C {tgt.carbs}g · F {tgt.fat}g
-            {tgt.tdee && <span className="text-neutral-500"> (maintenance ≈ {tgt.tdee})</span>}
-          </p>
-          <p className="text-xs text-neutral-500">Leave blank to auto-calculate from your weight trend and goal. Protein defaults to 2 g/kg when cutting.</p>
-          <div className="grid grid-cols-4 gap-2">
-            <Field label="kcal"><NumInput value={p.kcal_target} onChange={set('kcal_target')} placeholder="auto" /></Field>
+          {ph && (
+            <div className="rounded-xl p-3 text-sm" style={{ background: ph.tint }}>
+              <div><b>{ph.label}{ph.weeks ? ` · week ${ph.week} of ${ph.weeks}` : ''}</b> sets your calories: <b>{tgt.kcal} kcal</b> today{tgt.low != null ? ` (OK ${tgt.low}–${tgt.high})` : ''}.</div>
+              <div className="text-xs text-neutral-600 mt-1">{ph.kind === 'cut' ? 'Your plan number for the week. Big days (a long run) add most of the extra burn back as fuel.' : 'Your burn for the day' + (ph.kind === 'gain' ? ' plus your surplus.' : '.')} Change it in the plan. The settings below only shape your maintenance estimate.</div>
+              <button className="mt-2 text-sm underline underline-offset-2" onClick={() => ui.openSheet('phase')}>Edit plan</button>
+            </div>
+          )}
+          <label className="flex items-start justify-between gap-4">
+            <span>
+              <span className="block text-sm">Adjust each day for steps & sessions</span>
+              <span className="block text-xs font-light text-neutral-500 mt-0.5">A squash + 20k-step day gets more food than a rest day. Carbs move, protein stays fixed. Off = one flat target from your activity level.</span>
+            </span>
+            <input type="checkbox" className="h-5 w-5 mt-0.5 accent-neutral-900 shrink-0" checked={p.dynamic_targets !== false} onChange={(e) => set('dynamic_targets')(e.target.checked)} />
+          </label>
+          {!ph && p.kcal_target ? (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm">
+              <div>A fixed target of {p.kcal_target} kcal is set, so nothing adapts — not steps, sessions, phases or calibration.</div>
+              <button className="mt-2 text-sm underline underline-offset-2" onClick={() => set('kcal_target')(null)}>Make it adaptive</button>
+            </div>
+          ) : null}
+          {p.dynamic_targets !== false && (
+            <div>
+              <div className="text-sm">Count exercise burn at</div>
+              <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                {[[0.7, 'Low', 'if you\'re not losing'], [0.85, 'Standard', 'default'], [1, 'Full', 'tracker-style']].map(([v, l, d]) => {
+                  const cur = p.activity_factor != null ? Number(p.activity_factor) : 0.85;
+                  return (
+                    <button key={v} onClick={() => set('activity_factor')(v)} className={cx('rounded-xl border px-2 py-2 text-left transition', cur === v ? 'bg-neutral-900 text-white border-neutral-900' : 'border-neutral-200 bg-white')}>
+                      <div className="text-sm">{l} · {Math.round(v * 100)}%</div>
+                      <div className={cx('text-[10px]', cur === v ? 'text-neutral-300' : 'text-neutral-500')}>{d}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="flex items-start justify-between gap-4 mt-3">
+                <span>
+                  <span className="block text-sm">Calibrate to my weight trend</span>
+                  <span className="block text-xs text-neutral-500 mt-0.5">
+                    {calibration
+                      ? `${calibration.days} logged days + ${calibration.weighIns} weigh-ins: you maintain at ~${calibration.measured.toLocaleString('en-IN')} vs ~${calibration.model.toLocaleString('en-IN')} estimated. Applied ×${calibration.scale} (${Math.round(calibration.confidence * 100)}% confidence — grows as you log).`
+                      : 'Starts after 7 logged days + 3 weigh-ins over a week, then strengthens as data builds.'}
+                  </span>
+                </span>
+                <input type="checkbox" className="h-5 w-5 mt-0.5 accent-neutral-900 shrink-0" checked={p.auto_calibrate !== false} onChange={(e) => set('auto_calibrate')(e.target.checked)} />
+              </label>
+            </div>
+          )}
+          {!ph && <p className="text-sm text-neutral-600">
+            Today: <b>{tgt.kcal} kcal</b> · P {tgt.protein}g · C {tgt.carbs}g · F {tgt.fat}g
+            {tgt.tdee && <span className="text-neutral-500"> (est. burn ≈ {tgt.tdee})</span>}
+          </p>}
+          <p className="text-xs text-neutral-500">{ph ? 'Macros: leave blank to auto-split your calories. Protein defaults to 2 g/kg when cutting.' : 'Leave blank to auto-calculate. Setting a kcal number here fixes it every day. Protein defaults to 2 g/kg when cutting.'}</p>
+          <div className={cx('grid gap-2', ph ? 'grid-cols-3' : 'grid-cols-4')}>
+            {!ph && <Field label="kcal"><NumInput value={p.kcal_target} onChange={set('kcal_target')} placeholder="auto" /></Field>}
             <Field label="Protein"><NumInput value={p.protein_target} onChange={set('protein_target')} placeholder="auto" /></Field>
             <Field label="Carbs"><NumInput value={p.carbs_target} onChange={set('carbs_target')} placeholder="auto" /></Field>
             <Field label="Fat"><NumInput value={p.fat_target} onChange={set('fat_target')} placeholder="auto" /></Field>
           </div>
-          {measured && (
-            <Button variant="soft" size="sm" onClick={() => set('kcal_target')(Math.round((measured - (p.goal === 'cut' ? p.deficit_kcal || 0 : p.goal === 'gain' ? -(p.deficit_kcal || 0) : 0)) / 10) * 10)}>
-              Use measured maintenance ({measured}) {p.goal !== 'maintain' ? `${p.goal === 'cut' ? '−' : '+'} ${p.deficit_kcal}` : ''}
-            </Button>
-          )}
-          {tgt.belowBmr && <p className="text-xs text-rose-600">Your calorie target is below your estimated BMR ({tgt.bmr}). That usually costs muscle and training quality.</p>}
+          {!ph && tgt.belowBmr && <p className="text-xs text-rose-600">Your calorie target is below your estimated BMR ({tgt.bmr}). That usually costs muscle and training quality.</p>}
         </Card>
 
         {p.sex === 'female' && <>
@@ -186,7 +227,7 @@ function SplitEditor() {
 
 const blankEx = () => ({ name: '', sets: 3, rep_min: 8, rep_max: 12, increment: 2.5, kind: 'weighted', start_weight: null, alt: '' });
 
-function DayEditor({ day, onClose, onSaved }) {
+export function DayEditor({ day, onClose, onSaved }) {
   const toast = useToast();
   const [d, setD] = useState(() => ({ ...day, exercises: (day.exercises || []).map((e) => ({ ...e })) }));
   const [busy, setBusy] = useState(false);
@@ -244,7 +285,7 @@ function DayEditor({ day, onClose, onSaved }) {
               <Field label="Start kg"><NumInput value={e.start_weight} onChange={(v) => setEx(i, 'start_weight', v)} className="h-9" placeholder="–" /></Field>
               <Field label="Swap option"><Input value={e.alt || ''} onChange={(x) => setEx(i, 'alt', x.target.value)} className="h-9 text-sm" placeholder="optional" /></Field>
             </div>
-            <label className="flex items-center gap-2 text-xs text-neutral-600"><input type="checkbox" className="accent-neutral-900" checked={!!e.priority} onChange={(x) => setEx(i, 'priority', x.target.checked)} />Priority lift ⭐</label>
+            <label className="flex items-center gap-2 text-xs text-neutral-600"><input type="checkbox" className="accent-neutral-900" checked={!!e.priority} onChange={(x) => setEx(i, 'priority', x.target.checked)} />Priority lift</label>
           </div>
         ))}
         <Button variant="outline" className="w-full" onClick={() => setD((s) => ({ ...s, exercises: [...s.exercises, blankEx()] }))}><Plus className="h-4 w-4" />Add exercise</Button>
@@ -277,7 +318,7 @@ function MealsEditor() {
             <Pencil className="h-4 w-4 text-neutral-300" />
           </button>
         ))}
-        {!b.meals.length && <p className="p-4 text-sm text-neutral-500">Meals you repeat (like yogurt + whey) — add them here or tap ☆ on any logged food. They become one-tap chips.</p>}
+        {!b.meals.length && <p className="p-4 text-sm text-neutral-500">Meals you repeat (like yogurt + whey) — add them here or tap the star on any logged food. They become one-tap chips.</p>}
       </Card>
       {edit && (
         <Sheet open title={edit.id ? 'Edit meal' : 'New quick meal'} onClose={() => setEdit(null)}

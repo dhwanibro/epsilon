@@ -21,6 +21,7 @@ alter table public.profiles
   add column if not exists name text,
   add column if not exists sex text,                      -- 'female' | 'male' | 'other'
   add column if not exists birth_year int,
+  add column if not exists resting_kcal int,               -- optional: your resting burn (e.g. from a watch); replaces the BMR formula
   add column if not exists height_cm numeric(5,1),
   add column if not exists activity_level text default 'moderate', -- sedentary|light|moderate|high|very_high
   add column if not exists goal text default 'cut',       -- cut | maintain | gain
@@ -32,7 +33,10 @@ alter table public.profiles
   add column if not exists track_cycle boolean default false,
   add column if not exists cycle_length int default 28,
   add column if not exists period_length int default 5,
-  add column if not exists v2_onboarded boolean default false;
+  add column if not exists v2_onboarded boolean default false,
+  add column if not exists dynamic_targets boolean default true,  -- target moves with steps & sessions
+  add column if not exists activity_factor numeric(3,2),           -- how much exercise burn to count (null = 0.85)
+  add column if not exists auto_calibrate boolean default true;   -- calibrate maintenance to your weight trend
 
 alter table public.profiles enable row level security;
 drop policy if exists "profiles_own" on public.profiles;
@@ -169,14 +173,36 @@ create table if not exists public.day_stats (
   unique (user_id, date)
 );
 
+-- ---------- check-ins (v2.2) ----------
+alter table public.workouts  add column if not exists feel smallint check (feel between 1 and 5);    -- how the session felt
+alter table public.day_stats add column if not exists sleep_h numeric(3,1);                          -- sleep the night before
+alter table public.day_stats add column if not exists energy smallint check (energy between 1 and 5); -- morning energy
+
+-- ---------- phases (cut / maintenance / build) with a stepped calorie taper ----------
+create table if not exists public.phases (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('cut','maintain','gain')),
+  start_date date not null,
+  end_date date,
+  kcal_start int,
+  kcal_end int,
+  step_weeks smallint default 2,
+  notes text,
+  created_at timestamptz default now()
+);
+
 -- ---------- RLS for every user-owned table ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['split_days','workouts','lift_sets','food_entries','saved_meals','weigh_ins','periods','day_stats']
+  foreach t in array array['split_days','workouts','lift_sets','food_entries','saved_meals','weigh_ins','periods','day_stats','phases']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "%s_own" on public.%I', t, t);
     execute format('create policy "%s_own" on public.%I for all using (auth.uid() = user_id) with check (auth.uid() = user_id)', t, t);
   end loop;
 end $$;
+
+-- Make the API pick up new columns immediately (fixes "could not find … in the schema cache")
+notify pgrst, 'reload schema';

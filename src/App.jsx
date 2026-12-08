@@ -1,5 +1,5 @@
 import { useState, createContext, useContext, useEffect, lazy, Suspense } from 'react';
-import { Home, Dumbbell, Apple, CalendarDays, LineChart, Settings as Gear } from 'lucide-react';
+import { Home, Dumbbell, Apple, CalendarDays, LineChart, Plus, Settings as Gear } from 'lucide-react';
 import { SessionProvider, useSession, AppProvider, useAppData, useAppError } from './context';
 import { DEMO } from './lib/supabase';
 import { ToastProvider, Spinner, Button, cx } from './components/ui';
@@ -13,14 +13,17 @@ import Calendar from './views/Calendar';
 const Progress = lazy(() => import('./views/Progress')); // charts lib loads only when needed
 import Settings from './views/Settings';
 import { CardioSheet, WeightSheet, PeriodSheet, DaySheet } from './views/Sheets';
+import { LogSheet } from './views/Log';
+import { PhaseSheet } from './views/Phase';
 
 const UiCtx = createContext(null);
 export const useUi = () => useContext(UiCtx);
 
 const TABS = [
   ['today', 'Home', Home],
-  ['train', 'Workouts', Dumbbell],
-  ['food', 'Nutrition', Apple],
+  ['train', 'Train', Dumbbell],
+  ['log', 'Log', Plus],
+  ['food', 'Food', Apple],
   ['calendar', 'Calendar', CalendarDays],
   ['progress', 'Progress', LineChart],
 ];
@@ -61,6 +64,7 @@ function Shell() {
     closeSheet: () => setSheet(null),
     openSettings: () => setSettings(true),
     openFood: (date) => { setFoodDate(date); setTab('food'); },
+    openLog: (tab = 'food', date, back) => setSheet({ type: 'log', tab, date, back }),
     foodDate, setFoodDate,
   };
 
@@ -82,22 +86,31 @@ function Shell() {
             {tab === 'calendar' && <Calendar />}
             {tab === 'progress' && <Suspense fallback={<Spinner />}><Progress /></Suspense>}
           </main>
-          <nav className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-neutral-200 pb-[env(safe-area-inset-bottom)]">
-            <div className="max-w-4xl mx-auto grid grid-cols-5 px-2">
-              {TABS.map(([k, label, Icon]) => (
-                <button key={k} onClick={() => setTab(k)} className={cx('flex flex-col items-center gap-1 py-3 text-xs font-light', tab === k ? 'text-neutral-900' : 'text-neutral-400')}>
-                  <Icon size={22} strokeWidth={tab === k ? 2 : 1.6} />
-                  {label}
+          <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-neutral-200 pb-[env(safe-area-inset-bottom)]">
+            <div className="max-w-xl mx-auto grid grid-cols-6 px-1">
+              {TABS.map(([k, label, Icon]) => k === 'log' ? (
+                <div key={k} className="flex justify-center">
+                  <button onClick={() => ui.openLog()} aria-label="Log something"
+                    className="-mt-5 h-14 w-14 rounded-full bg-neutral-900 text-neutral-50 flex items-center justify-center shadow-[0_8px_20px_rgba(59,36,48,.28)] active:scale-95 transition">
+                    <Icon size={24} strokeWidth={1.8} />
+                  </button>
+                </div>
+              ) : (
+                <button key={k} onClick={() => setTab(k)} className={cx('flex flex-col items-center gap-1 pt-2.5 pb-2 text-[10px] tracking-wide', tab === k ? 'text-neutral-900' : 'text-neutral-400')}>
+                  <Icon size={21} strokeWidth={tab === k ? 1.9 : 1.5} />
+                  <span className={cx(tab === k && 'border-b border-accent pb-px')}>{label}</span>
                 </button>
               ))}
             </div>
           </nav>
         </>
       )}
-      {sheet?.type === 'cardio' && <CardioSheet {...sheet} onClose={() => setSheet(null)} />}
+      {sheet?.type === 'cardio' && <CardioSheet key={`${sheet.date}-${sheet.kind}`} {...sheet} onClose={() => setSheet(sheet.back || null)} />}
       {sheet?.type === 'weight' && <WeightSheet {...sheet} onClose={() => setSheet(null)} />}
       {sheet?.type === 'period' && <PeriodSheet {...sheet} onClose={() => setSheet(null)} />}
-      {sheet?.type === 'day' && <DaySheet {...sheet} onClose={() => setSheet(null)} />}
+      {sheet?.type === 'phase' && <PhaseSheet onClose={() => setSheet(null)} />}
+      {sheet?.type === 'log' && <LogSheet key={`${sheet.tab}-${sheet.date}`} {...sheet} onClose={() => setSheet(sheet.back || null)} />}
+      {sheet?.type === 'day' && <DaySheet key={sheet.date} {...sheet} onClose={() => setSheet(null)} />}
     </UiCtx.Provider>
   );
 }
@@ -107,8 +120,8 @@ export function PageHeader({ title, subtitle, right }) {
   return (
     <header className="flex items-start justify-between gap-3 mb-8">
       <div className="min-w-0">
-        <h1 className="text-3xl font-light mb-2">{title}</h1>
-        {subtitle && <p className="text-neutral-500 font-light">{subtitle}</p>}
+        <h1 className="serif text-[34px] leading-[1.05] mb-2">{title}</h1>
+        {subtitle && <p className="label">{subtitle}</p>}
       </div>
       <div className="flex items-center gap-1 shrink-0">
         {right}

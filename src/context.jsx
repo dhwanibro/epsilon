@@ -3,7 +3,11 @@ import { supabase, DEMO } from './lib/supabase';
 import { db, DEMO_USER_ID } from './lib/db';
 import { useData, invalidate, clearCache } from './lib/store';
 import { loadBundle } from './lib/queries';
-import { targets } from './engines/body';
+import { dayTarget, avgSteps, withPhase } from './engines/energy';
+import { today, addDays } from './lib/dates';
+import { measuredEnergy } from './engines/body';
+import { phaseAt } from './engines/phases';
+import { dailyTotals } from './engines/insights';
 import { buildContext } from './engines/insights';
 
 const Ctx = createContext(null);
@@ -40,8 +44,26 @@ export function AppProvider({ user, children }) {
   const bundleQ = useData('bundle', loadBundle);
 
   const saveProfile = useCallback(async (patch) => {
-    await db.upsert('profiles', { id: uid, ...patch, updated_at: new Date().toISOString() }, 'id');
+    // If the database is behind the app (a newer column isn't there yet), save everything else
+    // and say exactly what needs the schema update — instead of failing the whole save.
+    let row = { id: uid, ...patch, updated_at: new Date().toISOString() };
+    const missing = [];
+    for (let i = 0; i < 8; i++) {
+      try {
+        await db.upsert('profiles', row, 'id');
+        break;
+      } catch (e) {
+        const col = /could not find the '([^']+)' column/i.exec(e.message || '')?.[1];
+        if (!col || !(col in row)) throw e;
+        missing.push(col);
+        const { [col]: _drop, ...rest } = row;
+        row = rest;
+      }
+    }
     invalidate(`profile:${uid}`);
+    if (missing.length) {
+      throw new Error(`Saved, except ${missing.join(', ')}: your database needs an update. In Supabase → SQL Editor, run supabase/schema.sql again.`);
+    }
   }, [uid]);
 
   const signOut = useCallback(async () => {
@@ -56,8 +78,36 @@ export function AppProvider({ user, children }) {
     if (!profile || !b) return null;
     const c = buildContext({ profile, periods: b.periods, weighIns: b.weighIns });
     const lastWeight = b.weighIns.length ? Number(b.weighIns[b.weighIns.length - 1].weight_kg) : null;
-    const tgt = targets(profile, c.latestWeight || lastWeight);
-    return { user, profile, saveProfile, signOut, b, tgt, ...c };
+    const weight = c.latestWeight || lastWeight;
+    const typicalSteps = avgSteps(b.days, today());
+    // Target for any day, from that day's sessions + steps. `src` lets the calendar pass month data.
+    const rawFor = (date, src, calibration) => {
+      const ws = (src?.workouts || b.workouts).filter((w) => w.date === date && w.finished);
+      const steps = (src?.days || b.days || []).find((d) => d.date === date)?.steps ?? null;
+      return dayTarget({ profile, weight, workouts: ws, steps, typicalSteps, calibration });
+    };
+    // Calibrate to reality: what you actually ate vs how your weight moved. Starts after ~1 week of
+    // logs + 3 weigh-ins and is blended in by confidence, so it adapts gradually instead of jumping.
+    let calibration = null;
+    const me = measuredEnergy(dailyTotals(b.food), b.weighIns, today());
+    if (me) {
+      const from = addDays(today(), -28);
+      const logged = dailyTotals(b.food).filter((d) => d.date >= from && d.date < today() && d.kcal > 600);
+      const model = logged.length ? logged.reduce((a, d) => a + (rawFor(d.date).burned || 0), 0) / logged.length : null;
+      if (model) {
+        const raw = Math.max(0.75, Math.min(1.15, me.tdee / model));
+        const scale = Math.round((1 + (raw - 1) * me.confidence) * 100) / 100;
+        calibration = { ...me, measured: me.tdee, model: Math.round(model), raw: Math.round(raw * 100) / 100, scale, days: me.logged };
+      }
+    }
+    const useCal = calibration && profile.auto_calibrate !== false ? { scale: calibration.scale } : null;
+    const phases = (b.phases || []).filter((x, i, all) => !all.some((y, j) => j < i && y.kind === x.kind && y.start_date <= (x.end_date || '9999') && (y.end_date || '9999') >= x.start_date));
+    // your usual day's burn (last 14 complete days) — the cut plan is set against this
+    const usual = Array.from({ length: 14 }, (_, i) => addDays(today(), -(i + 1))).map((d) => rawFor(d, null, useCal).burned).filter(Boolean);
+    const typicalBurn = usual.length ? Math.round(usual.reduce((a, x) => a + x, 0) / usual.length) : null;
+    const tgtFor = (date, src) => withPhase(rawFor(date, src, useCal), { phase: phaseAt(phases, date), typicalBurn, profile, weight });
+    const tgt = tgtFor(today());
+    return { user, profile, saveProfile, signOut, b, tgt, tgtFor, typicalSteps, typicalBurn, weight, calibration, calibrationOn: !!useCal, phases, phaseToday: phaseAt(phases, today()), ...c };
   }, [profileQ.data, bundleQ.data, user, saveProfile, signOut]);
 
   const error = profileQ.error || bundleQ.error;

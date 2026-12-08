@@ -7,6 +7,7 @@ import { today, addDays, relDay, fmt } from '../lib/dates';
 import { db } from '../lib/db';
 import { useData, invalidate } from '../lib/store';
 import { callAi, refreshAll } from '../lib/queries';
+import { MacroEntry } from './Log';
 
 const sum = (items) => items.reduce((a, i) => ({
   kcal: a.kcal + (Number(i.kcal) || 0), protein: a.protein + (Number(i.protein) || 0),
@@ -16,7 +17,7 @@ const r1 = (x) => Math.round(x * 10) / 10;
 const totalsRow = (items) => { const t = sum(items); return { kcal: Math.round(t.kcal), protein: r1(t.protein), carbs: r1(t.carbs), fat: r1(t.fat) }; };
 
 export default function Food() {
-  const { b, tgt } = useAppData();
+  const { b, tgtFor } = useAppData();
   const ui = useUi();
   const toast = useToast();
   const date = ui.foodDate || today();
@@ -28,11 +29,13 @@ export default function Food() {
   const entries = inBundle ? b.food.filter((f) => f.date === date) : q.data || [];
   const totals = sum(entries);
   const meals = b.meals;
+  const tgt = tgtFor(date);
 
   const [text, setText] = useState('');
   const [parsing, setParsing] = useState(false);
   const [preview, setPreview] = useState(null);
   const [manual, setManual] = useState(false);
+  const [showAi, setShowAi] = useState(false);
   const [saveMealFrom, setSaveMealFrom] = useState(null);
 
   const refresh = () => { refreshAll(); invalidate(`range:food:${date}`); };
@@ -60,12 +63,6 @@ export default function Food() {
     return row;
   };
 
-  const quickAdd = async (m) => {
-    const row = await addEntry({ items: m.items?.length ? m.items : [{ name: m.name, qty: '1 serving', kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat }], label: m.name });
-    await db.update('saved_meals', m.id, { uses: (m.uses || 0) + 1 });
-    refresh();
-    toast(`Added ${m.name} · ${m.kcal} kcal`, { action: { label: 'Undo', fn: async () => { await db.remove('food_entries', row.id); refresh(); } } });
-  };
 
   const copyYesterday = async () => {
     const y = b.food.filter((f) => f.date === addDays(date, -1));
@@ -77,7 +74,7 @@ export default function Food() {
 
   return (
     <div>
-      <PageHeader title="Nutrition" subtitle="Fuel your performance" />
+      <PageHeader title="Food" subtitle={`Target ${tgt.kcal.toLocaleString('en-IN')} kcal · moves with steps and sessions`} />
       <Card className="flex items-center justify-between px-3 py-3 mb-4">
         <button onClick={() => setDate(addDays(date, -1))} className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-neutral-100" aria-label="Previous day"><ChevronLeft className="h-5 w-5" strokeWidth={1.6} /></button>
         <div className="font-light">{relDay(date) === 'Today' ? `Today · ${fmt(date, { day: 'numeric', month: 'short' })}` : fmt(date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</div>
@@ -86,27 +83,24 @@ export default function Food() {
 
       <TotalsHero totals={totals} tgt={tgt} />
 
-      {meals.length > 0 && <>
-        <SectionTitle>Quick add</SectionTitle>
-        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
-          {meals.map((m) => (
-            <button key={m.id} onClick={() => quickAdd(m)} className="shrink-0 rounded-2xl bg-white border border-neutral-200 px-3.5 py-2.5 text-left hover:border-neutral-400 active:scale-[.98] transition">
-              <div className="text-sm font-normal whitespace-nowrap">{m.name}</div>
-              <div className="text-xs text-neutral-500 tabular-nums whitespace-nowrap">{m.kcal} kcal · {Math.round(m.protein)}g P</div>
-            </button>
-          ))}
+      <SectionTitle>Log</SectionTitle>
+      <Card className="p-4">
+        <MacroEntry key={date} date={date} />
+        <div className="mt-4 pt-3 border-t border-neutral-100">
+          {!showAi ? (
+            <button onClick={() => setShowAi(true)} className="text-xs text-neutral-500 hover:text-neutral-900">Or describe the food and let AI estimate</button>
+          ) : (
+            <div>
+              <div className="label mb-2">Describe, AI estimates</div>
+              <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} className="text-sm"
+                placeholder="200g greek yogurt + 1 scoop whey, 2 rotis with dal" />
+              <div className="flex items-center gap-2 mt-2">
+                <Button variant="soft" className="flex-1" loading={parsing} onClick={parse} disabled={!text.trim()}><Sparkles className="h-4 w-4" />Estimate</Button>
+                <Button variant="ghost" onClick={() => setShowAi(false)}>Hide</Button>
+              </div>
+            </div>
+          )}
         </div>
-      </>}
-
-      <SectionTitle>What did you eat?</SectionTitle>
-      <Card className="p-3">
-        <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} className="border-0 focus:ring-0 px-1"
-          placeholder={'e.g. breakfast 200g greek yogurt + 1 scoop whey, lunch 2 rotis, dal, bhindi, evening black coffee + 2 marie biscuits'} />
-        <div className="flex items-center gap-2 mt-2">
-          <Button variant="primary" className="flex-1" loading={parsing} onClick={parse} disabled={!text.trim()}><Sparkles className="h-4 w-4" />Work out macros</Button>
-          <Button variant="soft" onClick={() => setManual(true)} aria-label="Add manually"><PencilLine className="h-4 w-4" /></Button>
-        </div>
-        <p className="text-xs text-neutral-400 mt-2 px-1">Type a meal or your whole day. Mention a quick-add meal by name and it uses your exact numbers.</p>
       </Card>
 
       <SectionTitle action={!entries.length && <button onClick={copyYesterday} className="text-sm text-neutral-500 flex items-center gap-1"><Copy className="h-3.5 w-3.5" />Copy previous day</button>}>Logged</SectionTitle>
@@ -130,7 +124,7 @@ export default function Food() {
             )}
           </Card>
         ))}
-        {!entries.length && <Card><Empty icon="🍽️" title="Nothing logged">Describe your meals above — one line or the whole day.</Empty></Card>}
+        {!entries.length && <Card><Empty title="Nothing logged" /></Card>}
       </div>
 
       {preview && <PreviewSheet preview={preview} onClose={() => setPreview(null)}
@@ -138,7 +132,7 @@ export default function Food() {
           await addEntry({ items, raw: preview.raw, label });
           if (saveAs) { await db.insert('saved_meals', { name: saveAs, items, ...totalsRow(items), uses: 1 }); refresh(); }
           setPreview(null); setText('');
-          toast('Logged ✓');
+          toast('Logged');
         }} />}
       {manual && <ManualSheet onClose={() => setManual(false)} onSave={async (item) => { await addEntry({ items: [item], label: item.name }); setManual(false); }} />}
       {saveMealFrom && <SaveMealSheet entry={saveMealFrom} onClose={() => setSaveMealFrom(null)} onSave={async (name) => {
@@ -179,7 +173,7 @@ function PreviewSheet({ preview, onClose, onSave }) {
                 </label>
               ))}
             </div>
-            {it.saved_meal && <div className="text-[11px] text-neutral-900 mt-1">⭐ matched your “{it.saved_meal}”</div>}
+            {it.saved_meal && <div className="text-[11px] text-neutral-900 mt-1">Matched your saved “{it.saved_meal}”</div>}
             {it.confidence === 'low' && <div className="text-[11px] text-amber-700 mt-1">Rough guess — check the portion</div>}
           </div>
         ))}

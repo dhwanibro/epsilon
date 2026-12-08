@@ -4,7 +4,7 @@ import { X, Loader2 } from 'lucide-react';
 export const cx = (...c) => c.filter(Boolean).join(' ');
 
 export function Card({ className, children, ...p }) {
-  return <div className={cx('bg-white rounded-xl border border-neutral-200', className)} {...p}>{children}</div>;
+  return <div className={cx('bg-white rounded-card border border-neutral-200/70 shadow-[0_1px_0_#efdbe0]', className)} {...p}>{children}</div>;
 }
 
 export function Button({ variant = 'primary', size = 'md', className, loading, children, ...p }) {
@@ -19,7 +19,7 @@ export function Button({ variant = 'primary', size = 'md', className, loading, c
   const s = { sm: 'h-8 px-3 text-sm', md: 'h-11 px-4', lg: 'h-12 px-5 text-base', icon: 'h-9 w-9' }[size];
   return (
     <button
-      className={cx('inline-flex items-center justify-center gap-2 rounded-xl font-normal transition disabled:opacity-50 disabled:pointer-events-none select-none', v, s, className)}
+      className={cx('inline-flex items-center justify-center gap-2 rounded-full font-normal transition disabled:opacity-50 disabled:pointer-events-none select-none', v, s, className)}
       disabled={loading || p.disabled}
       {...p}
     >
@@ -39,7 +39,7 @@ export function Field({ label, hint, children, className }) {
   );
 }
 
-export const inputCls = 'w-full h-11 rounded-xl border border-neutral-200 bg-white px-3 text-[15px] font-light text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900/10 focus:border-neutral-400';
+export const inputCls = 'w-full h-11 rounded-xl border border-neutral-200 bg-white px-3 text-[15px] text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900/10 focus:border-neutral-400';
 export const Input = ({ className, ...p }) => <input className={cx(inputCls, className)} {...p} />;
 export const Select = ({ className, children, ...p }) => <select className={cx(inputCls, 'appearance-none', className)} {...p}>{children}</select>;
 export const Textarea = ({ className, ...p }) => <textarea className={cx(inputCls, 'h-auto py-2.5 leading-relaxed', className)} {...p} />;
@@ -95,7 +95,7 @@ export function Sheet({ open, onClose, title, children, footer, wide }) {
       <div className="absolute inset-0 bg-neutral-900/40 backdrop-blur-[2px] animate-fade" onClick={onClose} />
       <div className={cx('relative w-full bg-white rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92dvh] flex flex-col animate-up', wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}>
         <div className="flex items-center justify-between px-5 pt-4 pb-2">
-          <h2 className="text-xl font-light text-neutral-900">{title}</h2>
+          <h2 className="serif text-2xl text-neutral-900">{title}</h2>
           <button onClick={onClose} className="h-9 w-9 -mr-2 rounded-full flex items-center justify-center text-neutral-500 hover:bg-neutral-100" aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
         <div className="px-5 pb-5 overflow-y-auto overscroll-contain">{children}</div>
@@ -105,7 +105,7 @@ export function Sheet({ open, onClose, title, children, footer, wide }) {
   );
 }
 
-export function Ring({ value, max, size = 92, stroke = 6, color = '#171717', children }) {
+export function Ring({ value, max, size = 92, stroke = 6, color = '#3b2430', children }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const pct = max ? Math.min(1, value / max) : 0;
@@ -169,32 +169,36 @@ export const Spinner = () => (
 export function SectionTitle({ children, action }) {
   return (
     <div className="flex items-end justify-between mb-3 mt-8">
-      <h3 className="text-lg font-light text-neutral-900">{children}</h3>
+      <h3 className="serif italic text-[22px] leading-none text-neutral-900">{children}</h3>
       {action}
     </div>
   );
 }
 
 /** Black summary card (as in the original Nutrition screen). */
-export function TotalsHero({ totals, tgt, onClick }) {
+export function TotalsHero({ totals, tgt, onClick, action }) {
   const cells = [
     ['Calories', Math.round(totals.kcal), '', tgt.kcal],
     ['Protein', Math.round(totals.protein), 'g', tgt.protein],
     ['Carbs', Math.round(totals.carbs), 'g', tgt.carbs],
-    ['Fats', Math.round(totals.fat), 'g', tgt.fat],
+    ['Fat', Math.round(totals.fat), 'g', tgt.fat],
   ];
   return (
-    <div onClick={onClick} className={cx('bg-neutral-900 text-white rounded-xl p-6 grid grid-cols-2 gap-x-6 gap-y-5', onClick && 'cursor-pointer')}>
-      {cells.map(([l, v, u, t]) => {
-        const left = Math.round(t - v);
-        return (
-          <div key={l}>
-            <div className="text-xs uppercase tracking-wider text-neutral-400 mb-1">{l}</div>
-            <div className="text-3xl font-light tabular-nums">{v}{u}</div>
-            <div className="text-sm font-light text-neutral-400 mt-0.5 tabular-nums">{left >= 0 ? `${left}${u} left` : `${-left}${u} over`}</div>
-          </div>
-        );
-      })}
+    <div onClick={onClick} className={cx('bg-neutral-900 text-neutral-50 rounded-card p-5', onClick && 'cursor-pointer')}>
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+        {cells.map(([l, v, u, t]) => {
+          const left = Math.round(t - v);
+          return (
+            <div key={l}>
+              <div className="text-[10px] uppercase tracking-[.14em] text-neutral-400">{l}</div>
+              <div className="serif text-[32px] leading-tight tabular-nums">{v.toLocaleString('en-IN')}{u}</div>
+              <div className="h-[3px] rounded-full bg-white/10 overflow-hidden mt-1 mb-1"><div className={cx('h-full rounded-full', v > t * 1.05 ? 'bg-amber-300' : 'bg-accent-soft')} style={{ width: `${Math.min(100, t ? (v / t) * 100 : 0)}%` }} /></div>
+              <div className="text-[11px] text-neutral-400 tabular-nums">{left >= 0 ? `${left.toLocaleString('en-IN')}${u} left` : `${(-left).toLocaleString('en-IN')}${u} over`} · of {t.toLocaleString('en-IN')}{u}</div>
+            </div>
+          );
+        })}
+      </div>
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }

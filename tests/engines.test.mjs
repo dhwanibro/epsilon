@@ -70,3 +70,32 @@ assert.equal(r.activities[0].distance_km, 5.02); assert.equal(r.activities[0].du
 assert.equal(r.activities[1].kind, 'squash');
 assert.equal(pace(30, 5), '6:00/km');
 console.log('ALL OK');
+
+// ---- energy: per-day targets
+import { dayTarget, stepsKcal, sessionKcal } from '../src/engines/energy.js';
+const prof = { height_cm: 163, birth_year: 2005, sex: 'female', goal: 'cut', deficit_kcal: 400 };
+const rest = dayTarget({ profile: prof, weight: 60, workouts: [], steps: 3000 });
+const busy = dayTarget({ profile: prof, weight: 60, steps: 20000, workouts: [{ kind: 'squash', title: 'Squash', finished: true }, { kind: 'run', title: '5 km run', distance_km: 5, finished: true }] });
+console.log('rest', rest.kcal, 'busy', busy.kcal, busy.parts);
+assert.ok(busy.kcal - rest.kcal > 400 && busy.kcal - rest.kcal < 900, `busy-rest ${busy.kcal - rest.kcal}`);
+// squash steps are already in the step count — must not be paid twice
+const sq = { kind: 'squash', title: 'Squash', duration_min: 60, finished: true };
+assert.ok(stepsKcal(20000, [sq], 60) < stepsKcal(20000, [], 60) - 100);
+// activity factor setting + calibration both move the number
+const full = dayTarget({ profile: { ...prof, activity_factor: 1 }, weight: 60, steps: 20000, workouts: [sq] });
+const low = dayTarget({ profile: { ...prof, activity_factor: 0.7 }, weight: 60, steps: 20000, workouts: [sq] });
+assert.ok(full.burned > low.burned + 100);
+const cal = dayTarget({ profile: prof, weight: 60, steps: 20000, workouts: [sq], calibration: { scale: 0.9 } });
+const nocal = dayTarget({ profile: prof, weight: 60, steps: 20000, workouts: [sq] });
+assert.ok(Math.abs(cal.burned - nocal.burned * 0.9) < 3);
+assert.equal(busy.protein, rest.protein);                 // protein fixed
+assert.ok(busy.carbs > rest.carbs + 80);                  // carbs absorb the change
+assert.equal(stepsKcal(20000, 5, 60), stepsKcal(13750, 0, 60)); // run steps not double counted (km form)
+assert.ok(sessionKcal({ kind: 'lift', title: 'Light pull' }, 60).kcal < sessionKcal({ kind: 'lift', title: 'Pull Day' }, 60).kcal);
+const fixed = dayTarget({ profile: { ...prof, dynamic_targets: false, activity_level: 'high' }, weight: 60, steps: 30000, workouts: [] });
+const fixed2 = dayTarget({ profile: { ...prof, dynamic_targets: false, activity_level: 'high' }, weight: 60, steps: 3000, workouts: [] });
+assert.equal(fixed.kcal, fixed2.kcal);
+assert.equal(dayTarget({ profile: { ...prof, kcal_target: 1900 }, weight: 60, steps: 25000 }).kcal, 1900);
+const assumed = dayTarget({ profile: prof, weight: 60, steps: null, typicalSteps: 18000 });
+assert.ok(assumed.stepsAssumed && assumed.parts.some((p) => p.assumed));
+console.log('ENERGY OK');

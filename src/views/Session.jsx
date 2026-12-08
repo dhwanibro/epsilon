@@ -3,12 +3,13 @@ import { ArrowLeft, Check, Plus, Repeat, Trash2, Timer, X, Info } from 'lucide-r
 import { useAppData } from '../context';
 import { Button, Card, NumInput, Sheet, Field, Input, Textarea, useToast, cx } from '../components/ui';
 import { db } from '../lib/db';
-import { today, diffDays } from '../lib/dates';
+import { today, diffDays, fmt } from '../lib/dates';
 import { refreshAll } from '../lib/queries';
 import { sessionsFromSets, suggest } from '../engines/progression';
 import { colorOf } from '../engines/defaults';
+import { CheckIn } from '../components/CheckIn';
 
-export default function Session({ splitDay, workoutId, onClose }) {
+export default function Session({ splitDay, workoutId, date, onClose }) {
   const app = useAppData();
   const toast = useToast();
   const [workout, setWorkout] = useState(null);
@@ -37,25 +38,30 @@ export default function Session({ splitDay, workoutId, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workoutId]);
 
-  // History per exercise from the loaded bundle (excludes this workout)
+  // The day being logged — today, or an earlier day when filling in from the calendar
+  const logDate = workout?.date || date || today();
+  const backdated = logDate !== today();
+
+  // History per exercise from the loaded bundle (excludes this workout, and anything after the day being logged)
   const histories = useMemo(() => {
     const m = new Map();
     for (const s of app.b.sets) {
       if (workout && s.workout_id === workout.id) continue;
+      if (s.date > logDate) continue;
       if (!m.has(s.exercise)) m.set(s.exercise, []);
       m.get(s.exercise).push(s);
     }
     const out = new Map();
     for (const [k, v] of m) out.set(k, sessionsFromSets(v));
     return out;
-  }, [app.b.sets, workout]);
+  }, [app.b.sets, workout, logDate]);
 
   const creating = useRef(null);
   const ensureWorkout = async () => {
     if (workout) return workout;
     if (!creating.current) {
       creating.current = db.insert('workouts', {
-        date: today(), kind: 'lift', title: day?.name || 'Workout', split_day_id: day?.id || null, finished: false,
+        date: logDate, kind: 'lift', title: day?.name || 'Workout', split_day_id: day?.id || null, finished: false,
       }).then(([w]) => { setWorkout(w); return w; }).catch((e) => { creating.current = null; throw e; });
     }
     return creating.current;
@@ -67,7 +73,7 @@ export default function Session({ splitDay, workoutId, onClose }) {
       const w = await ensureWorkout();
       const [row] = await db.insert('lift_sets', { workout_id: w.id, date: w.date, exercise, set_no, weight: weight || 0, reps });
       setLogged((l) => [...l, row]);
-      if (restSecs) setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
+      if (restSecs && !backdated) setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
     } catch (e) { toast(`Couldn't save set: ${e.message}`, { error: true }); }
   };
   const updateSet = async (row, patch) => {
@@ -82,6 +88,15 @@ export default function Session({ splitDay, workoutId, onClose }) {
   };
 
   const close = () => { refreshAll(); onClose(); };
+  // For days you only want on record (no sets): save the session as done
+  const markDone = async () => {
+    try {
+      const w = await ensureWorkout();
+      await db.update('workouts', w.id, { finished: true });
+      toast(`${day?.name || 'Workout'} logged for ${fmt(logDate)}`);
+      close();
+    } catch (e) { toast(e.message, { error: true }); }
+  };
   const discard = async () => {
     if (workout && !confirm('Discard this workout and all its sets?')) return;
     if (workout) await db.remove('workouts', workout.id);
@@ -95,13 +110,18 @@ export default function Session({ splitDay, workoutId, onClose }) {
 
   return (
     <div className="min-h-dvh pb-40">
-      <header className="sticky top-0 z-30 bg-[#fafafa]/95 backdrop-blur border-b border-neutral-200 pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 bg-neutral-50/95 backdrop-blur border-b border-neutral-200 pt-[env(safe-area-inset-top)]">
         <div className="max-w-xl mx-auto px-3 h-14 flex items-center gap-2">
           <button onClick={close} className="h-10 w-10 rounded-full flex items-center justify-center hover:bg-neutral-200/60" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
           <div className="flex-1 min-w-0">
-            <div className="font-normal truncate flex items-center gap-2"><span className={cx('h-2 w-2 rounded-full', color.dot)} />{day?.name || workout?.title || 'Workout'}</div>
-            <div className="text-xs text-neutral-500 tabular-nums">{doneCount}/{totalTarget} sets · <Elapsed from={startedAt.current} /></div>
+            <div className="serif text-lg truncate flex items-center gap-2"><span className={cx('h-2 w-2 rounded-full', color.dot)} />{day?.name || workout?.title || 'Workout'}</div>
+            <div className="text-xs text-neutral-500 tabular-nums">
+              {doneCount}/{totalTarget} sets · {backdated ? <span className="text-neutral-900">for {fmt(logDate)}</span> : <Elapsed from={startedAt.current} />}
+            </div>
           </div>
+          {!doneCount && backdated && (
+            <Button size="sm" variant="soft" onClick={markDone}>Just mark done</Button>
+          )}
           <Button size="sm" onClick={() => (doneCount ? setFinishing(true) : discard())}>{doneCount ? 'Finish' : 'Cancel'}</Button>
         </div>
         <div className="h-0.5 bg-neutral-200"><div className="h-full bg-emerald-500 transition-all" style={{ width: `${Math.min(100, (doneCount / Math.max(1, totalTarget)) * 100)}%` }} /></div>
@@ -109,7 +129,7 @@ export default function Session({ splitDay, workoutId, onClose }) {
 
       <div className="max-w-xl mx-auto px-4 pt-4 space-y-3">
         {app.phase && (app.phase.phase === 'late_luteal' || app.phase.phase === 'menstrual') && (
-          <div className={cx('rounded-xl p-3 text-sm', app.phase.soft)}>🌙 {app.phase.label}: {app.phase.training}</div>
+          <div className={cx('rounded-xl p-3 text-sm', app.phase.soft)}>{app.phase.label}: {app.phase.training}</div>
         )}
         {exercises.map((ex, i) => (
           <ExerciseCard
@@ -147,7 +167,7 @@ function ExerciseCard({ ex, index, hist, ctx, logged, onLog, onUpdate, onDelete,
     <Card className={cx('p-4', done && 'border-emerald-200')}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-normal flex items-center gap-1.5">{ex.name}{ex.priority && <span title="Priority">⭐</span>}{done && <Check className="h-4 w-4 text-emerald-600" />}</div>
+          <div className="font-normal flex items-center gap-1.5">{ex.name}{ex.priority && <span title="Priority" className="label !text-accent-deep">Priority</span>}{done && <Check className="h-4 w-4 text-emerald-600" />}</div>
           <div className="text-xs text-neutral-500">{ex.sets}×{ex.rep_min}–{ex.rep_max}{sug.lastSummary && ` · last ${sug.lastSummary}`}</div>
         </div>
         <div className="flex items-center -mr-2">
@@ -284,27 +304,26 @@ function FinishSheet({ workout, startedAt, onClose, onDone }) {
   const mins = Math.round((Date.now() - startedAt) / 60000);
   const sameDay = workout && diffDays(today(), workout.date) === 0;
   const [duration, setDuration] = useState(sameDay && mins < 240 ? mins : null);
-  const [rpe, setRpe] = useState(null);
+  const [ci, setCi] = useState({ rpe: null, feel: null });
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   const save = async () => {
     setBusy(true);
-    await db.update('workouts', workout.id, { finished: true, duration_min: duration, rpe, notes: notes || null });
-    onDone();
+    try {
+      await db.update('workouts', workout.id, { finished: true, duration_min: duration, rpe: ci.rpe, ...(ci.feel ? { feel: ci.feel } : {}), notes: notes || null });
+      onDone();
+    } catch (e) {
+      setBusy(false);
+      toast(/feel/.test(e.message) ? 'Run the latest supabase/schema.sql to save check-ins' : e.message, { error: true });
+    }
   };
   return (
     <Sheet open title="Finish workout" onClose={onClose} footer={<Button className="w-full" loading={busy} onClick={save}>Save workout</Button>}>
       <div className="space-y-4">
         <Field label="Duration (min)"><NumInput value={duration} onChange={setDuration} /></Field>
-        <Field label="How hard was it overall? (RPE)">
-          <div className="grid grid-cols-5 gap-1.5">
-            {[6, 7, 8, 9, 10].map((n) => (
-              <button key={n} onClick={() => setRpe(n)} className={cx('h-10 rounded-xl border text-sm font-normal', rpe === n ? 'bg-neutral-900 text-white border-neutral-900' : 'border-neutral-300')}>{n}</button>
-            ))}
-          </div>
-          <div className="flex justify-between text-[11px] text-neutral-400 mt-1"><span>easy-ish</span><span>all-out</span></div>
-        </Field>
-        <Field label="Notes"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Sleep, energy, anything that felt off…" /></Field>
+        <CheckIn rpe={ci.rpe} feel={ci.feel} onChange={setCi} />
+        <Field label="Notes"><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything that felt off" /></Field>
       </div>
     </Sheet>
   );
